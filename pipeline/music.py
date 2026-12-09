@@ -46,23 +46,28 @@ def _acestep(cfg: dict, concept: dict, out_path: Path, duration: int) -> Path:
     if not lyrics:
         lyrics, lang = "[Instrumental]", "unknown"
 
-    client = Client(ac.get("space", "ACE-Music/Ace-Step-v1.5"),
-                    token=os.environ.get("HF_TOKEN") or None, verbose=False)
-    try:
-        result = _acestep_call(client, ac, concept, lyrics, lang, duration)
-    except Exception as e:
-        if "ZeroGPU" in str(e) or "quota" in str(e).lower():
-            raise RuntimeError(
-                "Quota GPU gratuit Hugging Face épuisé pour aujourd'hui. Ajoutez un HF_TOKEN "
-                "(compte gratuit), réessayez plus tard, ou réglez music.acestep.model sur "
-                "'acestep-v15-turbo' qui consomme moins."
-            ) from e
-        raise
-    src = result[0] or (result[8][0] if result[8] else None)
-    if not src:
-        raise RuntimeError(f"ACE-Step n'a renvoyé aucun audio : {result[10]}")
-    shutil.copy(src, out_path)
-    return out_path
+    spaces = ac.get("spaces") or [ac.get("space", "ACE-Music/Ace-Step-v1.5")]
+    errors = []
+    for space in spaces:  # copies publiques du même modèle : on passe à la suivante si l'une est en panne
+        print(f"  • ACE-Step via {space}")
+        try:
+            client = Client(space, token=os.environ.get("HF_TOKEN") or None, verbose=False)
+            result = _acestep_call(client, ac, concept, lyrics, lang, duration)
+            src = result[0] or (result[8][0] if result[8] else None)
+            if not src:
+                raise RuntimeError(f"aucun audio renvoyé : {result[10]}")
+            shutil.copy(src, out_path)
+            return out_path
+        except Exception as e:
+            msg = str(e)
+            if "ZeroGPU" in msg or "quota" in msg.lower():
+                raise RuntimeError(
+                    "Quota GPU gratuit Hugging Face épuisé pour aujourd'hui. Vérifiez le HF_TOKEN, "
+                    "réessayez plus tard, ou réglez music.acestep.model sur 'acestep-v15-turbo'."
+                ) from e
+            print(f"    ! échec : {msg[:200]}")
+            errors.append(f"{space}: {msg[:200]}")
+    raise RuntimeError("Aucun service ACE-Step disponible :\n" + "\n".join(errors))
 
 
 def _acestep_call(client, ac: dict, concept: dict, lyrics: str, lang: str, duration: int):

@@ -32,7 +32,10 @@ music:
   acestep:
     # Modèle open source ACE-Step v1.5 (licence MIT), exécuté gratuitement sur Hugging Face.
     # Un jeton Hugging Face gratuit (HF_TOKEN) donne un quota GPU quotidien.
-    space: "ACE-Music/Ace-Step-v1.5"
+    # Spaces essayés dans l'ordre. N'ajoutez QUE des Spaces officiels : votre HF_TOKEN
+    # est envoyé au Space appelé, donc jamais à une copie tenue par un inconnu.
+    spaces:
+      - "ACE-Music/Ace-Step-v1.5"
     model: "acestep-v15-xl-turbo"   # ou "acestep-v15-turbo" (plus rapide, consomme moins de quota)
   elevenlabs:
     model_id: "music_v1"
