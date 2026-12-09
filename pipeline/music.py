@@ -1,0 +1,142 @@
+"""Étape 2 : génération de la musique.
+
+Par défaut : ACE-Step v1.5 (open source, licence MIT, gratuit) via son Space Hugging Face.
+Alternatives payantes : ElevenLabs Music ou Replicate.
+"""
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+import requests
+
+from .replicate_utils import save_replicate_output
+
+ELEVENLABS_MUSIC_URL = "https://api.elevenlabs.io/v1/music"
+
+
+def generate_music(cfg: dict, concept: dict, out_path: Path, mock: bool = False) -> Path:
+    duration = int(cfg["music"]["duration_seconds"])
+    if mock:
+        return _mock_music(out_path, duration)
+
+    provider = cfg["music"]["provider"]
+    if provider == "acestep":
+        return _acestep(cfg, concept, out_path, duration)
+    if provider == "elevenlabs":
+        return _elevenlabs(cfg, concept, out_path, duration)
+    if provider == "replicate":
+        return _replicate(cfg, concept, out_path, duration)
+    raise ValueError(f"Fournisseur de musique inconnu : {provider}")
+
+
+# Langue des paroles (config) → code de langue d'ACE-Step
+_LANG_CODES = {"français": "fr", "francais": "fr", "anglais": "en", "japonais": "ja",
+               "espagnol": "es", "coréen": "ko", "allemand": "de", "italien": "it"}
+
+
+def _acestep(cfg: dict, concept: dict, out_path: Path, duration: int) -> Path:
+    from gradio_client import Client
+
+    ac = cfg["music"]["acestep"]
+    lyrics = concept.get("lyrics", "").strip()
+    lang = _LANG_CODES.get(str(concept.get("lyrics_language", "")).lower(), "unknown")
+    if not lyrics:
+        lyrics, lang = "[Instrumental]", "unknown"
+
+    client = Client(ac.get("space", "ACE-Music/Ace-Step-v1.5"),
+                    token=os.environ.get("HF_TOKEN") or None, verbose=False)
+    try:
+        result = _acestep_call(client, ac, concept, lyrics, lang, duration)
+    except Exception as e:
+        if "ZeroGPU" in str(e) or "quota" in str(e).lower():
+            raise RuntimeError(
+                "Quota GPU gratuit Hugging Face épuisé pour aujourd'hui. Ajoutez un HF_TOKEN "
+                "(compte gratuit), réessayez plus tard, ou réglez music.acestep.model sur "
+                "'acestep-v15-turbo' qui consomme moins."
+            ) from e
+        raise
+    src = result[0] or (result[8][0] if result[8] else None)
+    if not src:
+        raise RuntimeError(f"ACE-Step n'a renvoyé aucun audio : {result[10]}")
+    shutil.copy(src, out_path)
+    return out_path
+
+
+def _acestep_call(client, ac: dict, concept: dict, lyrics: str, lang: str, duration: int):
+    return client.predict(
+        selected_model=ac.get("model", "acestep-v15-xl-turbo"),
+        generation_mode="custom",
+        simple_query_input="",
+        simple_vocal_language=lang,
+        param_4=concept["music_prompt"],   # description du style
+        param_5=lyrics,                    # paroles
+        param_9=lang,                      # langue du chant
+        param_14=None,                     # pas d'audio de référence
+        param_15=float(duration),          # durée (s)
+        param_16=1,                        # 1 seule version
+        param_17=None,
+        param_18="",
+        param_47=None,
+        param_30="mp3",
+        api_name="/generation_wrapper",
+    )
+
+
+def _elevenlabs(cfg: dict, concept: dict, out_path: Path, duration: int) -> Path:
+    api_key = os.environ["ELEVENLABS_API_KEY"]
+    ec = cfg["music"]["elevenlabs"]
+    lyrics = concept.get("lyrics", "").strip()
+
+    prompt = concept["music_prompt"]
+    body: dict = {
+        "model_id": ec.get("model_id", "music_v1"),
+        "music_length_ms": max(10_000, min(duration * 1000, 300_000)),
+    }
+    if lyrics:
+        prompt += f"\n\nLyrics:\n{lyrics}"
+    else:
+        body["force_instrumental"] = True
+    body["prompt"] = prompt
+
+    resp = requests.post(
+        ELEVENLABS_MUSIC_URL,
+        headers={"xi-api-key": api_key},
+        params={"output_format": ec.get("output_format", "mp3_44100_192")},
+        json=body,
+        timeout=600,
+    )
+    if resp.status_code != 200:
+        raise RuntimeError(f"ElevenLabs Music a échoué ({resp.status_code}) : {resp.text[:500]}")
+    out_path.write_bytes(resp.content)
+    return out_path
+
+
+def _replicate(cfg: dict, concept: dict, out_path: Path, duration: int) -> Path:
+    import replicate
+
+    rc = cfg["music"]["replicate"]
+    inputs = dict(rc.get("input", {}))
+    inputs["prompt"] = concept["music_prompt"]
+    inputs["duration"] = duration
+    output = replicate.run(rc["model"], input=inputs)
+    return save_replicate_output(output, out_path)
+
+
+def _mock_music(out_path: Path, duration: int) -> Path:
+    """Petite boucle synthétique (accords) pour tester sans API."""
+    out_path = out_path.with_suffix(".mp3")
+    expr = (
+        "0.25*sin(2*PI*220*t)*(0.6+0.4*sin(2*PI*2*t))"
+        "+0.2*sin(2*PI*277.18*t)+0.2*sin(2*PI*329.63*t)"
+        "+0.15*sin(2*PI*55*t)*gt(mod(t,0.5),0.25)"
+    )
+    subprocess.run(
+        ["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi",
+         "-i", f"aevalsrc='{expr}':s=44100:d={duration}",
+         "-ac", "2", "-b:a", "192k", str(out_path)],
+        check=True,
+    )
+    return out_path

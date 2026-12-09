@@ -1,0 +1,10 @@
+requests>=2.31
+PyYAML>=6.0
+Pillow>=10.0
+gradio_client>=1.0
+google-api-python-client>=2.130
+google-auth>=2.30
+google-auth-oauthlib>=1.2
+# Options payantes uniquement :
+# anthropic>=1.0     (claude.provider: api)
+# replicate>=1.0     (provider: replicate)

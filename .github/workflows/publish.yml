@@ -1,0 +1,81 @@
+name: Publier une chanson animée
+
+on:
+  schedule:
+    # Tous les jours à 15h47 UTC (16h47 à Paris en hiver). Modifiez à votre convenance.
+    - cron: "47 15 * * *"
+  workflow_dispatch:
+    inputs:
+      no_upload:
+        description: "Générer sans publier sur YouTube"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write   # pour enregistrer history.json (évite les doublons de thèmes)
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Installer ffmpeg et les polices
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-dejavu-core
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Installer Claude Code (utilise votre abonnement Claude)
+        run: npm install -g @anthropic-ai/claude-code
+
+      - name: Installer les dépendances
+        run: pip install -r requirements.txt
+
+      - name: Générer et publier
+        env:
+          # Jeton d'abonnement Claude (Pro/Max) obtenu avec `claude setup-token`
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # Hugging Face (gratuit) : musique ACE-Step + images FLUX
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+        run: |
+          if [ "${{ inputs.no_upload }}" = "true" ]; then
+            python main.py --no-upload
+          else
+            python main.py
+          fi
+
+      - name: Conserver la vidéo (7 jours)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: clip-${{ github.run_number }}
+          path: |
+            output/*/clip.mp4
+            output/*/thumbnail.jpg
+            output/*/concept.json
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Enregistrer l'historique
+        if: success()
+        run: |
+          git config user.name "anime-music-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add history.json
+          git diff --cached --quiet || git commit -m "Historique : nouvelle chanson publiée"
+          git push

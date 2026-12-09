@@ -1,0 +1,87 @@
+# ─────────────────────────────────────────────────────────────
+#  Configuration du bot "musique + clip animé" pour YouTube
+# ─────────────────────────────────────────────────────────────
+
+theme: "anime"            # thème général de la chaîne
+language: "fr"            # langue du titre / de la description YouTube
+# Langue des paroles : une langue est tirée au hasard à chaque vidéo.
+# Valeurs possibles : "français", "anglais", "japonais", "aucune" (= instrumental)
+lyrics_language: ["français", "anglais"]
+
+# Genres tirés au hasard à chaque vidéo (Claude choisit l'ambiance autour)
+genres:
+  - "J-pop énergique façon générique d'ouverture"
+  - "lo-fi hip-hop chill"
+  - "J-rock épique avec guitares saturées"
+  - "city pop des années 80"
+  - "ballade piano émotionnelle"
+  - "synthwave / future funk"
+  - "orchestral épique de combat"
+
+claude:
+  # "claude_code" : passe par votre abonnement Claude (Pro/Max), rien d'autre à payer.
+  # "api"         : API Claude, facturée à part (clé ANTHROPIC_API_KEY).
+  provider: "claude_code"
+  model: ""               # vide = modèle par défaut de votre abonnement (ex: "opus", "sonnet")
+  api_model: "claude-opus-5-5"
+  effort: "medium"
+
+music:
+  provider: "acestep"     # "acestep" (gratuit), "elevenlabs" ou "replicate" (payants)
+  duration_seconds: 150   # durée de la chanson
+  acestep:
+    # Modèle open source ACE-Step v1.5 (licence MIT), exécuté gratuitement sur Hugging Face.
+    # Un jeton Hugging Face gratuit (HF_TOKEN) donne un quota GPU quotidien.
+    space: "ACE-Music/Ace-Step-v1.5"
+    model: "acestep-v15-xl-turbo"   # ou "acestep-v15-turbo" (plus rapide, consomme moins de quota)
+  elevenlabs:
+    model_id: "music_v1"
+    output_format: "mp3_44100_192"
+  replicate:
+    # Modèle Replicate et paramètres (instrumental uniquement avec musicgen)
+    model: "meta/musicgen"
+    input:
+      model_version: "stereo-large"
+      output_format: "mp3"
+      normalization_strategy: "peak"
+
+images:
+  provider: "huggingface"  # "huggingface" (gratuit), "pollinations" (gratuit, filigrane) ou "replicate" (payant)
+  count: 8                # nombre de scènes dans le clip
+  huggingface:
+    space: "black-forest-labs/FLUX.1-schnell"   # licence Apache 2.0
+    width: 1344
+    height: 768
+    steps: 4
+  pollinations:
+    wait_seconds: 46
+  replicate:
+    model: "black-forest-labs/flux-schnell"
+    input:
+      aspect_ratio: "16:9"
+      output_format: "png"
+      num_outputs: 1
+  # Suffixe ajouté à chaque prompt d'image pour garder un style cohérent
+  style_suffix: "anime key visual, cel shading, vibrant colors, detailed background, cinematic lighting, high quality, no text, no watermark"
+
+video:
+  width: 1920
+  height: 1080
+  fps: 30
+  transition: "fade"      # fade, smoothleft, circleopen, dissolve, radial...
+  transition_seconds: 1.0
+  visualizer: true        # onde audio animée en bas de l'écran
+  title_overlay_seconds: 6
+  font: ""                # vide = détection automatique (DejaVu Sans Bold)
+
+youtube:
+  category_id: "10"       # 10 = Musique
+  privacy_status: "private"   # "private", "unlisted" ou "public"
+  # Si renseigné (ex: 18:00), la vidéo est envoyée en privé et publiée
+  # automatiquement à cette heure (fuseau ci-dessous) le jour même ou le lendemain.
+  publish_at_time: ""
+  timezone: "Europe/Paris"
+  playlist_id: ""         # optionnel : ajoute la vidéo à cette playlist
+  default_tags: ["anime", "AMV", "AI music", "musique IA", "anime music", "japanese music"]
+  made_for_kids: false
+  contains_synthetic_media: true   # obligatoire : déclare le contenu généré par IA
