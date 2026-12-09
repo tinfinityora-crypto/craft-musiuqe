@@ -48,8 +48,11 @@ def check_env(cfg: dict, args) -> None:
     needed = []
     if cfg["claude"].get("provider", "claude_code") == "api":
         needed.append("ANTHROPIC_API_KEY")
-    elif os.environ.get("ANTHROPIC_API_KEY"):
-        print("  ! ANTHROPIC_API_KEY ignorée : le concept passe par votre abonnement Claude (Claude Code).")
+    else:
+        if os.environ.get("ANTHROPIC_API_KEY"):
+            print("  ! ANTHROPIC_API_KEY ignorée : le concept passe par votre abonnement Claude (Claude Code).")
+        if os.environ.get("GITHUB_ACTIONS") and not os.environ.get("CLAUDE_CODE_OAUTH_TOKEN"):
+            needed.append("CLAUDE_CODE_OAUTH_TOKEN")
     if cfg["music"]["provider"] == "elevenlabs":
         needed.append("ELEVENLABS_API_KEY")
     if "replicate" in (cfg["music"]["provider"], cfg["images"]["provider"]):
