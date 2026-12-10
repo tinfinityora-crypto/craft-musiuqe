@@ -4,7 +4,7 @@
 
 1. **Imagine une chanson originale** avec Claude, via votre abonnement : titre, genre, paroles, histoire, personnage, 8 scènes, description et tags YouTube. Il lit l'historique pour ne pas se répéter.
 2. **Compose une chanson chantée** avec **ACE-Step v1.5**, un modèle open source sous licence MIT qui autorise l'usage commercial. Le modèle tourne **directement sur la machine gratuite de GitHub**, sans carte graphique ni service en ligne : il faut environ 8 minutes pour une chanson de 2 min 30.
-3. **Dessine les scènes** en style animé avec **FLUX.1-schnell** (licence Apache 2.0), gratuitement sur Hugging Face, en gardant le même personnage d'une scène à l'autre.
+3. **Dessine les scènes** en style animé avec **FLUX.1-schnell** (licence Apache 2.0), gratuitement sur Hugging Face, en gardant le même personnage d'une scène à l'autre. Si le quota gratuit Hugging Face est épuisé, le même modèle tourne directement sur le processeur de la machine GitHub grâce à stable-diffusion.cpp (licence MIT). C'est plus lent, mais il n'y a aucune limite.
 4. **Monte le clip** avec ffmpeg en 1080p : zooms et travellings sur chaque illustration, transitions, visualiseur audio, titre en ouverture, fondu final et miniature 1280×720.
 5. **Publie sur YouTube** avec titre, description, paroles et tags. La vidéo est déclarée comme contenu généré par IA. La publication peut être immédiate ou programmée, avec une playlist en option.
 
@@ -19,7 +19,7 @@ youtube_auth.py         → autorisation YouTube, à lancer une seule fois sur v
 pipeline/concept.py     → Claude (Claude Code + abonnement)
 pipeline/music.py       → ACE-Step en local (gratuit) / ElevenLabs / Replicate
 tools/ace_generate.py   → génération ACE-Step sur processeur
-pipeline/images.py      → FLUX sur Hugging Face (gratuit) / Pollinations / Replicate
+pipeline/images.py      → FLUX sur Hugging Face (gratuit), secours sur processeur / Pollinations / Replicate
 pipeline/video.py       → montage ffmpeg + miniature
 pipeline/youtube.py     → upload YouTube Data API v3
 .github/workflows/publish.yml → exécution planifiée
@@ -96,7 +96,8 @@ Alternative sans GitHub : une tâche `cron` sur un PC ou un serveur toujours all
 - `youtube.privacy_status` : `private`, `unlisted` ou `public`.
 - `youtube.publish_at_time` : une heure (ex. `"18:00"`) pour programmer la mise en ligne.
 - `claude.model` : vide pour le modèle par défaut de votre abonnement, ou `opus` / `sonnet`.
-- `images.provider` : `huggingface` (gratuit, par défaut), `pollinations` (gratuit sans compte, mais basse qualité, filigrane et 1 image toutes les 45 s) ou `replicate` (payant).
+- `images.provider` : `huggingface` (gratuit, par défaut), `local` (FLUX sur le processeur : gratuit et illimité, mais plusieurs minutes par image), `pollinations` (gratuit sans compte, mais basse qualité, filigrane et 1 image toutes les 45 s) ou `replicate` (payant).
+- `images.fallback` : `local` par défaut, c'est-à-dire le secours sur processeur quand le quota Hugging Face est épuisé. Mettez `""` pour le désactiver.
 - Options payantes, désactivées par défaut : `claude.provider: api`, `music.provider: elevenlabs` / `replicate`, `images.provider: replicate`.
 
 ## 6. Règles à respecter (sinon risque de strike ou de démonétisation)
@@ -105,4 +106,4 @@ Alternative sans GitHub : une tâche `cron` sur un PC ou un serveur toujours all
 - **Déclaration IA** : `contains_synthetic_media: true` coche la case « contenu altéré ou synthétique » exigée par YouTube.
 - **Contenu répétitif** : YouTube peut refuser la monétisation des chaînes qui publient en masse des contenus automatisés trop similaires. Mieux vaut **1 vidéo par jour au maximum**, varier les genres et relire les premières vidéos avant de passer en `public`.
 - **Droits** : ACE-Step v1.5 (MIT) et FLUX.1-schnell (Apache 2.0) autorisent l'usage commercial. Si vous passez à un service payant, vérifiez ses conditions.
-- **Quota gratuit** : le GPU gratuit de Hugging Face est limité chaque jour et partagé entre la musique et les images. Si le quota est épuisé, le bot s'arrête avec un message clair et réessaiera au prochain passage. Visez une vidéo par jour. Si le quota coince, passez `music.acestep.model` à `acestep-v15-turbo` ou réduisez `images.count`.
+- **Quota gratuit** : la musique est générée sur le processeur de GitHub, sans quota. Les images utilisent d'abord le GPU gratuit de Hugging Face, limité chaque jour. Quand ce quota est épuisé, le bot les génère sur le processeur. C'est plus long (environ 15 minutes par image, soit environ 2 heures de plus pour 8 scènes) mais c'est toujours gratuit, car les minutes GitHub sont illimitées pour un dépôt public.

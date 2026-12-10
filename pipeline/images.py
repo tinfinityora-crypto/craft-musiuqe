@@ -1,6 +1,8 @@
 """Étape 3 : génération des illustrations style animé.
 
 Par défaut : FLUX.1-schnell (licence Apache 2.0) sur Hugging Face, gratuit avec un HF_TOKEN.
+Si le quota gratuit Hugging Face est épuisé, le bot bascule sur "local" : le même modèle FLUX.1-schnell
+exécuté sur le processeur avec stable-diffusion.cpp (licence MIT), plus lent mais sans limite.
 Options : "pollinations" (gratuit sans compte, mais basse qualité + filigrane) ou "replicate" (payant).
 """
 from __future__ import annotations
@@ -8,6 +10,7 @@ from __future__ import annotations
 import colorsys
 import os
 import random
+import subprocess
 import time
 import urllib.parse
 from pathlib import Path
@@ -37,15 +40,34 @@ def generate_images(cfg: dict, concept: dict, out_dir: Path, mock: bool = False)
         if mock:
             _mock_image(path, i)
         elif provider == "huggingface":
-            _hf_image(hf_client, cfg, prompt, path, seed=i)
-        elif provider == "pollinations":
-            _pollinations_image(cfg, prompt, path, seed=i, first=(i == 0))
-        elif provider == "replicate":
-            _replicate_image(cfg, prompt, path)
+            try:
+                _hf_image(hf_client, cfg, prompt, path, seed=i)
+            except QuotaExceeded as e:
+                fallback = cfg["images"].get("fallback", "local")
+                if not fallback:
+                    raise
+                print(f"    {e} → bascule sur « {fallback} » pour les scènes restantes")
+                provider = fallback
+                _render(provider, cfg, prompt, path, i)
         else:
-            raise ValueError(f"Fournisseur d'images inconnu : {provider}")
+            _render(provider, cfg, prompt, path, i)
         paths.append(path)
     return paths
+
+
+class QuotaExceeded(RuntimeError):
+    pass
+
+
+def _render(provider: str, cfg: dict, prompt: str, path: Path, i: int) -> None:
+    if provider == "local":
+        _local_image(cfg, prompt, path, seed=i)
+    elif provider == "pollinations":
+        _pollinations_image(cfg, prompt, path, seed=i, first=(i == 0))
+    elif provider == "replicate":
+        _replicate_image(cfg, prompt, path)
+    else:
+        raise ValueError(f"Fournisseur d'images inconnu : {provider}")
 
 
 def _hf_image(client, cfg: dict, prompt: str, path: Path, seed: int) -> None:
@@ -58,11 +80,59 @@ def _hf_image(client, cfg: dict, prompt: str, path: Path, seed: int) -> None:
         )
     except Exception as e:
         if "ZeroGPU" in str(e) or "quota" in str(e).lower():
-            raise RuntimeError("Quota GPU gratuit Hugging Face épuisé pour aujourd'hui "
-                               "(ajoutez un HF_TOKEN ou réessayez demain).") from e
+            raise QuotaExceeded("Quota GPU gratuit Hugging Face épuisé pour aujourd'hui.") from e
         raise
     src = result.get("path") if isinstance(result, dict) else result
     Image.open(src).convert("RGB").save(path)
+
+
+# Fichiers du modèle FLUX.1-schnell pour stable-diffusion.cpp (dépôt Hugging Face, fichier)
+LOCAL_MODEL_FILES = {
+    "diffusion": ("leejet/FLUX.1-schnell-gguf", "flux1-schnell-q4_0.gguf"),          # Apache 2.0
+    "vae": ("Comfy-Org/Lumina_Image_2.0_Repackaged", "split_files/vae/ae.safetensors"),  # VAE FLUX, Apache 2.0
+    "clip_l": ("comfyanonymous/flux_text_encoders", "clip_l.safetensors"),
+    "t5xxl": ("city96/t5-v1_1-xxl-encoder-gguf", "t5-v1_1-xxl-encoder-Q4_K_M.gguf"),
+}
+
+
+def _local_model_paths(lc: dict) -> dict[str, Path]:
+    """Télécharge (une seule fois) les fichiers du modèle et renvoie leurs chemins."""
+    models_dir = Path(os.environ.get("FLUX_MODELS_DIR") or lc.get("models_dir") or "models/flux").expanduser()
+    models_dir.mkdir(parents=True, exist_ok=True)
+    headers = {"Authorization": f"Bearer {os.environ['HF_TOKEN']}"} if os.environ.get("HF_TOKEN") else {}
+    paths = {}
+    for key, (repo, filename) in LOCAL_MODEL_FILES.items():
+        dest = models_dir / Path(filename).name
+        if not dest.exists():
+            print(f"    téléchargement de {repo}/{filename}…")
+            url = f"https://huggingface.co/{repo}/resolve/main/{filename}"
+            tmp = dest.with_suffix(dest.suffix + ".part")
+            with requests.get(url, headers=headers, stream=True, timeout=60) as resp:
+                resp.raise_for_status()
+                with open(tmp, "wb") as f:
+                    for chunk in resp.iter_content(chunk_size=8 << 20):
+                        f.write(chunk)
+            tmp.rename(dest)
+        paths[key] = dest
+    return paths
+
+
+def _local_image(cfg: dict, prompt: str, path: Path, seed: int) -> None:
+    lc = cfg["images"].get("local", {})
+    sd_bin = os.environ.get("SDCPP_BIN") or lc.get("sd_cli") or "sd-cli"
+    m = _local_model_paths(lc)
+    threads = lc.get("threads") or os.cpu_count() or 4
+    cmd = [sd_bin, "--diffusion-model", str(m["diffusion"]), "--vae", str(m["vae"]),
+           "--clip_l", str(m["clip_l"]), "--t5xxl", str(m["t5xxl"]), "-p", prompt,
+           "--cfg-scale", "1.0", "--sampling-method", "euler", "--steps", str(lc.get("steps", 4)),
+           "-W", str(lc.get("width", 1024)), "-H", str(lc.get("height", 576)),
+           "-s", str(random.randint(0, 2**31 - 1)), "-t", str(threads), "-o", str(path)]
+    start = time.time()
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode != 0 or not path.exists():
+        raise RuntimeError(f"stable-diffusion.cpp a échoué ({r.returncode}) :\n{(r.stdout + r.stderr)[-2000:]}")
+    Image.open(path).convert("RGB").save(path)
+    print(f"    image générée sur le processeur en {time.time() - start:.0f} s")
 
 
 def _pollinations_image(cfg: dict, prompt: str, path: Path, seed: int, first: bool) -> None:

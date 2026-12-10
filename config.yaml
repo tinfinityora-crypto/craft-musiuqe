@@ -55,13 +55,20 @@ music:
       normalization_strategy: "peak"
 
 images:
-  provider: "huggingface"  # "huggingface" (gratuit), "pollinations" (gratuit, filigrane) ou "replicate" (payant)
+  provider: "huggingface"  # "huggingface" (gratuit), "local" (gratuit, processeur), "pollinations" (filigrane) ou "replicate" (payant)
+  fallback: "local"        # si le quota gratuit Hugging Face est épuisé ("" pour désactiver)
   count: 8                # nombre de scènes dans le clip
   huggingface:
     space: "black-forest-labs/FLUX.1-schnell"   # licence Apache 2.0
     width: 1344
     height: 768
     steps: 4
+  local:                   # FLUX.1-schnell sur le processeur avec stable-diffusion.cpp
+    width: 1024
+    height: 576
+    steps: 4
+    threads: 0             # 0 = tous les cœurs
+    models_dir: "models/flux"   # (ou variable FLUX_MODELS_DIR) ; ~10 Go téléchargés au premier usage
   pollinations:
     wait_seconds: 46
   replicate:

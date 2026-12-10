@@ -21,13 +21,18 @@ concurrency:
 jobs:
   publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    # Jusqu'à ~3 h si les images doivent être générées sur le processeur (limite GitHub : 6 h)
+    timeout-minutes: 330
     env:
       # Version d'ACE-Step 1.5 testée (licence MIT)
       ACESTEP_COMMIT: ca1e85fe9430179831e6bc6be790c332190a3866
       ACESTEP_DIR: ${{ github.workspace }}/../ACE-Step-1.5
       # Environnement Python séparé pour ACE-Step (évite les conflits de versions avec le bot)
       ACESTEP_PYTHON: ${{ github.workspace }}/../ace-venv/bin/python
+      # stable-diffusion.cpp (licence MIT) : images FLUX sur processeur si le quota Hugging Face est épuisé
+      SDCPP_COMMIT: 1f843098c1f25f432846aa7e4fc11011b53ff51c
+      SDCPP_BIN: ${{ github.workspace }}/_sdcpp/build/bin/sd-cli
+      FLUX_MODELS_DIR: ${{ github.workspace }}/../flux-models
     steps:
       - uses: actions/checkout@v4
 
@@ -63,6 +68,28 @@ jobs:
           grep -vE "^\s*#|^\s*$|^--|^torch|^gradio|^mlx|^lightning|^tensorboard|^lycoris|^fastapi|^uvicorn|^python-multipart|flash-attn|triton" \
             "$ACESTEP_DIR/requirements.txt" > /tmp/ace-req.txt
           "$ACESTEP_PYTHON" -m pip install -r /tmp/ace-req.txt
+
+      - name: Récupérer stable-diffusion.cpp déjà compilé
+        id: sdcpp-cache
+        uses: actions/cache@v4
+        with:
+          path: _sdcpp/build/bin
+          key: sdcpp-${{ env.SDCPP_COMMIT }}-avx2-v1
+
+      - name: Compiler stable-diffusion.cpp (images de secours sur processeur)
+        if: steps.sdcpp-cache.outputs.cache-hit != 'true'
+        run: |
+          SRC="$GITHUB_WORKSPACE/_sdcpp"
+          git init -q "$SRC"
+          git -C "$SRC" fetch -q --depth 1 https://github.com/leejet/stable-diffusion.cpp "$SDCPP_COMMIT"
+          git -C "$SRC" checkout -q FETCH_HEAD
+          git -C "$SRC" submodule update -q --init --depth 1 ggml
+          # Optimisations AVX2 génériques (pas -march=native : le binaire est mis en cache entre machines)
+          cmake -S "$SRC" -B "$SRC/build" -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=OFF \
+            -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON \
+            -DSD_OPENSSL=OFF -DSD_WEBP=OFF -DSD_WEBM=OFF -DSD_SERVER_BUILD_FRONTEND=OFF
+          cmake --build "$SRC/build" --config Release -j "$(nproc)" --target sd-cli
+          test -x "$SDCPP_BIN"
 
       - name: Installer les dépendances du bot
         run: pip install -r requirements.txt
