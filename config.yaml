@@ -63,7 +63,9 @@ images:
     width: 1344
     height: 768
     steps: 4
+    timeout_seconds: 300   # au-delà, on passe au secours
   local:                   # FLUX.1-schnell sur le processeur avec stable-diffusion.cpp
+    max_images: 4          # sur processeur chaque image prend ~15-30 min : on en dessine moins
     width: 1024
     height: 576
     steps: 4

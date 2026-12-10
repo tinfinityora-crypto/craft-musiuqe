@@ -32,11 +32,18 @@ def generate_images(cfg: dict, concept: dict, out_dir: Path, mock: bool = False)
         from gradio_client import Client
         hf_client = Client(cfg["images"]["huggingface"].get("space", "black-forest-labs/FLUX.1-schnell"),
                            token=os.environ.get("HF_TOKEN") or None, verbose=False)
+    scenes = list(concept["scene_prompts"])
+    total = len(scenes)
+    keep = _local_selection(cfg, 0, total, 0) if provider == "local" else None
     paths = []
-    for i, scene in enumerate(concept["scene_prompts"]):
+    i = 0
+    while i < total:
+        if keep is not None and i not in keep:
+            i += 1
+            continue
         path = out_dir / f"scene_{i:02d}.png"
-        prompt = ", ".join(p for p in (scene, character, suffix) if p)
-        print(f"  • scène {i + 1}/{len(concept['scene_prompts'])}")
+        prompt = ", ".join(p for p in (scenes[i], character, suffix) if p)
+        print(f"  • scène {i + 1}/{total}", flush=True)
         if mock:
             _mock_image(path, i)
         elif provider == "huggingface":
@@ -46,13 +53,29 @@ def generate_images(cfg: dict, concept: dict, out_dir: Path, mock: bool = False)
                 fallback = cfg["images"].get("fallback", "local")
                 if not fallback:
                     raise
-                print(f"    {e} → bascule sur « {fallback} » pour les scènes restantes")
+                print(f"    {e} → bascule sur « {fallback} » pour les scènes restantes", flush=True)
                 provider = fallback
-                _render(provider, cfg, prompt, path, i)
+                if provider == "local":
+                    keep = _local_selection(cfg, i, total, len(paths))
+                continue  # reprend à cette scène avec le fournisseur de secours
         else:
             _render(provider, cfg, prompt, path, i)
         paths.append(path)
+        i += 1
     return paths
+
+
+def _local_selection(cfg: dict, start: int, total: int, done: int) -> set[int]:
+    """Sur processeur, chaque image prend de longues minutes : on ne dessine que `max_images` images
+    au total, réparties régulièrement dans l'histoire (le clip montre alors chaque image plus longtemps)."""
+    budget = int(cfg["images"].get("local", {}).get("max_images", 0) or 0)
+    remaining = list(range(start, total))
+    if budget <= 0:
+        return set(remaining)
+    n = max(1, budget - done)
+    if n >= len(remaining):
+        return set(remaining)
+    return {remaining[round(k * (len(remaining) - 1) / (n - 1))] if n > 1 else remaining[0] for k in range(n)}
 
 
 class QuotaExceeded(RuntimeError):
@@ -73,11 +96,15 @@ def _render(provider: str, cfg: dict, prompt: str, path: Path, i: int) -> None:
 def _hf_image(client, cfg: dict, prompt: str, path: Path, seed: int) -> None:
     hc = cfg["images"]["huggingface"]
     try:
-        result, _ = client.predict(
+        job = client.submit(
             prompt=prompt, seed=seed, randomize_seed=True,
             width=hc.get("width", 1344), height=hc.get("height", 768),
             num_inference_steps=hc.get("steps", 4), api_name="/infer",
         )
+        result, _ = job.result(timeout=hc.get("timeout_seconds", 300))
+    except TimeoutError as e:
+        job.cancel()
+        raise QuotaExceeded("Hugging Face ne répond pas (file d'attente trop longue).") from e
     except Exception as e:
         if "ZeroGPU" in str(e) or "quota" in str(e).lower():
             raise QuotaExceeded("Quota GPU gratuit Hugging Face épuisé pour aujourd'hui.") from e
@@ -128,11 +155,12 @@ def _local_image(cfg: dict, prompt: str, path: Path, seed: int) -> None:
            "-W", str(lc.get("width", 1024)), "-H", str(lc.get("height", 576)),
            "-s", str(random.randint(0, 2**31 - 1)), "-t", str(threads), "-o", str(path)]
     start = time.time()
+    print(f"    génération sur le processeur ({lc.get('width', 1024)}×{lc.get('height', 576)})…", flush=True)
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode != 0 or not path.exists():
         raise RuntimeError(f"stable-diffusion.cpp a échoué ({r.returncode}) :\n{(r.stdout + r.stderr)[-2000:]}")
     Image.open(path).convert("RGB").save(path)
-    print(f"    image générée sur le processeur en {time.time() - start:.0f} s")
+    print(f"    image générée sur le processeur en {time.time() - start:.0f} s", flush=True)
 
 
 def _pollinations_image(cfg: dict, prompt: str, path: Path, seed: int, first: bool) -> None:
