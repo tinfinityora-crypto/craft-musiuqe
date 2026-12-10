@@ -1,13 +1,16 @@
 """Étape 2 : génération de la musique.
 
-Par défaut : ACE-Step v1.5 (open source, licence MIT, gratuit) via son Space Hugging Face.
-Alternatives payantes : ElevenLabs Music ou Replicate.
+Par défaut : ACE-Step v1.5 (open source, licence MIT : usage commercial autorisé), exécuté
+gratuitement EN LOCAL sur le processeur de la machine (GitHub Actions), sans dépendre d'un service en ligne.
+Autres options : "acestep" (via le Space Hugging Face officiel), ElevenLabs ou Replicate (payants).
 """
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import requests
@@ -23,6 +26,8 @@ def generate_music(cfg: dict, concept: dict, out_path: Path, mock: bool = False)
         return _mock_music(out_path, duration)
 
     provider = cfg["music"]["provider"]
+    if provider == "acestep_local":
+        return _acestep_local(cfg, concept, out_path, duration)
     if provider == "acestep":
         return _acestep(cfg, concept, out_path, duration)
     if provider == "elevenlabs":
@@ -35,6 +40,24 @@ def generate_music(cfg: dict, concept: dict, out_path: Path, mock: bool = False)
 # Langue des paroles (config) → code de langue d'ACE-Step
 _LANG_CODES = {"français": "fr", "francais": "fr", "anglais": "en", "japonais": "ja",
                "espagnol": "es", "coréen": "ko", "allemand": "de", "italien": "it"}
+
+
+def _acestep_local(cfg: dict, concept: dict, out_path: Path, duration: int) -> Path:
+    ac = cfg["music"].get("acestep_local", {})
+    ace_dir = os.environ.get("ACESTEP_DIR") or ac.get("dir", "")
+    if not ace_dir or not Path(ace_dir, "acestep").is_dir():
+        raise RuntimeError("ACE-Step introuvable : définissez ACESTEP_DIR (dossier du dépôt ACE-Step-1.5).")
+    lyrics = concept.get("lyrics", "").strip() or "[Instrumental]"
+    lang = _LANG_CODES.get(str(concept.get("lyrics_language", "")).lower(), "unknown")
+    spec = {"caption": concept["music_prompt"], "lyrics": lyrics, "language": lang,
+            "duration": duration, "model": ac.get("model", "acestep-v15-turbo"),
+            "steps": ac.get("steps", 8)}
+    spec_path = out_path.with_suffix(".ace.json")
+    spec_path.write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+    script = Path(__file__).resolve().parent.parent / "tools" / "ace_generate.py"
+    # Processus séparé : les ~14 Go de mémoire du modèle sont libérés juste après.
+    subprocess.run([sys.executable, str(script), ace_dir, str(spec_path), str(out_path)], check=True)
+    return out_path
 
 
 def _acestep(cfg: dict, concept: dict, out_path: Path, duration: int) -> Path:

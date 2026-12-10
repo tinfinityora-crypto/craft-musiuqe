@@ -3,7 +3,7 @@
 À chaque exécution, le bot :
 
 1. **Imagine une chanson originale** avec Claude, via votre abonnement : titre, genre, paroles, histoire, personnage, 8 scènes, description et tags YouTube. Il lit l'historique pour ne pas se répéter.
-2. **Compose une chanson chantée** avec **ACE-Step v1.5**, un modèle open source sous licence MIT, utilisé gratuitement via Hugging Face. ElevenLabs et Replicate restent disponibles en option payante.
+2. **Compose une chanson chantée** avec **ACE-Step v1.5**, un modèle open source sous licence MIT qui autorise l'usage commercial. Le modèle tourne **directement sur la machine gratuite de GitHub**, sans carte graphique ni service en ligne : il faut environ 8 minutes pour une chanson de 2 min 30.
 3. **Dessine les scènes** en style animé avec **FLUX.1-schnell** (licence Apache 2.0), gratuitement sur Hugging Face, en gardant le même personnage d'une scène à l'autre.
 4. **Monte le clip** avec ffmpeg en 1080p : zooms et travellings sur chaque illustration, transitions, visualiseur audio, titre en ouverture, fondu final et miniature 1280×720.
 5. **Publie sur YouTube** avec titre, description, paroles et tags. La vidéo est déclarée comme contenu généré par IA. La publication peut être immédiate ou programmée, avec une playlist en option.
@@ -17,7 +17,8 @@ main.py                 → orchestrateur (concept → musique → images → cl
 config.yaml             → tous les réglages (genres, durée, nb de scènes, confidentialité…)
 youtube_auth.py         → autorisation YouTube, à lancer une seule fois sur votre PC
 pipeline/concept.py     → Claude (Claude Code + abonnement)
-pipeline/music.py       → ACE-Step (gratuit) / ElevenLabs / Replicate
+pipeline/music.py       → ACE-Step en local (gratuit) / ElevenLabs / Replicate
+tools/ace_generate.py   → génération ACE-Step sur processeur
 pipeline/images.py      → FLUX sur Hugging Face (gratuit) / Pollinations / Replicate
 pipeline/video.py       → montage ffmpeg + miniature
 pipeline/youtube.py     → upload YouTube Data API v3
@@ -31,9 +32,11 @@ pipeline/youtube.py     → upload YouTube Data API v3
 | Service | Usage | Où l'obtenir | Coût |
 |---|---|---|---|
 | Claude (votre abonnement Pro/Max) | concept, paroles, scènes | sur votre ordinateur : `npm install -g @anthropic-ai/claude-code`, puis `claude setup-token`. Copiez le jeton affiché, c'est votre `CLAUDE_CODE_OAUTH_TOKEN` | inclus dans l'abonnement |
-| Hugging Face | musique chantée (ACE-Step) + images (FLUX) | huggingface.co → compte gratuit → Settings → Access Tokens → jeton **Read** (`HF_TOKEN`) | **gratuit** (quota GPU quotidien) |
+| Hugging Face | images (FLUX) + téléchargement du modèle de musique | huggingface.co → compte gratuit → Settings → Access Tokens → jeton **Read** (`HF_TOKEN`) | **gratuit** (quota GPU quotidien) |
 | YouTube | publication | voir étape 2 | gratuit |
-| GitHub Actions | exécution quotidienne | dépôt GitHub | gratuit (dépôt privé : 2 000 min/mois, soit environ 10 min par vidéo) |
+| GitHub Actions | exécution quotidienne | dépôt GitHub **public** (machine de 16 Go de mémoire, minutes illimitées) | gratuit, environ 20 min par vidéo |
+
+> ⚠️ Gardez le dépôt **public**. Les dépôts privés ont une machine plus petite (7 Go), insuffisante pour le modèle de musique, qui a besoin d'environ 14 Go. Vos secrets restent invisibles même si le dépôt est public.
 
 > N'ajoutez **pas** de `ANTHROPIC_API_KEY` : une clé API ferait payer l'API Claude en plus de l'abonnement. Le bot la retire de toute façon avant d'appeler Claude Code.
 > Chaque vidéo consomme un peu de votre quota d'utilisation Claude (environ une conversation).

@@ -27,8 +27,14 @@ claude:
   effort: "medium"
 
 music:
-  provider: "acestep"     # "acestep" (gratuit), "elevenlabs" ou "replicate" (payants)
+  # "acestep_local" : ACE-Step sur le processeur de la machine (gratuit, ne dépend d'aucun service en ligne)
+  # "acestep"       : ACE-Step via le Space Hugging Face officiel (gratuit, mais parfois en panne)
+  # "elevenlabs" / "replicate" : payants
+  provider: "acestep_local"
   duration_seconds: 150   # durée de la chanson
+  acestep_local:
+    model: "acestep-v15-turbo"   # modèle 2B, licence MIT
+    steps: 8                      # 8 = valeur recommandée pour le modèle turbo
   acestep:
     # Modèle open source ACE-Step v1.5 (licence MIT), exécuté gratuitement sur Hugging Face.
     # Un jeton Hugging Face gratuit (HF_TOKEN) donne un quota GPU quotidien.
