@@ -1,0 +1,1 @@
+{"records": [{"device": "cpu", "infer_steps": 8, "batch_size": 1, "duration_sec": 15.0, "duration_bucket": "short", "per_step_sec": 1.807880163192749, "updated_at": 1796900120.3089585}], "updated_at": 1796900120.3089633}

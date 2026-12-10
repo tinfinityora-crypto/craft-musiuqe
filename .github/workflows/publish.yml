@@ -26,6 +26,8 @@ jobs:
       # Version d'ACE-Step 1.5 testée (licence MIT)
       ACESTEP_COMMIT: ca1e85fe9430179831e6bc6be790c332190a3866
       ACESTEP_DIR: ${{ github.workspace }}/../ACE-Step-1.5
+      # Environnement Python séparé pour ACE-Step (évite les conflits de versions avec le bot)
+      ACESTEP_PYTHON: ${{ github.workspace }}/../ace-venv/bin/python
     steps:
       - uses: actions/checkout@v4
 
@@ -54,11 +56,13 @@ jobs:
           git init -q "$ACESTEP_DIR"
           git -C "$ACESTEP_DIR" fetch -q --depth 1 https://github.com/ace-step/ACE-Step-1.5 "$ACESTEP_COMMIT"
           git -C "$ACESTEP_DIR" checkout -q FETCH_HEAD
-          pip install torch==2.10.0 torchaudio==2.10.0 torchvision==0.25.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m venv "$(dirname "$(dirname "$ACESTEP_PYTHON")")"
+          "$ACESTEP_PYTHON" -m pip install -q --upgrade pip
+          "$ACESTEP_PYTHON" -m pip install torch==2.10.0 torchaudio==2.10.0 torchvision==0.25.0 --index-url https://download.pytorch.org/whl/cpu
           # Dépendances d'ACE-Step, sans l'interface web, l'entraînement ni les paquets réservés aux cartes graphiques
           grep -vE "^\s*#|^\s*$|^--|^torch|^gradio|^mlx|^lightning|^tensorboard|^lycoris|^fastapi|^uvicorn|^python-multipart|flash-attn|triton" \
             "$ACESTEP_DIR/requirements.txt" > /tmp/ace-req.txt
-          pip install -r /tmp/ace-req.txt
+          "$ACESTEP_PYTHON" -m pip install -r /tmp/ace-req.txt
 
       - name: Installer les dépendances du bot
         run: pip install -r requirements.txt

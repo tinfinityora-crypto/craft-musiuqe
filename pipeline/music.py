@@ -56,7 +56,9 @@ def _acestep_local(cfg: dict, concept: dict, out_path: Path, duration: int) -> P
     spec_path.write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
     script = Path(__file__).resolve().parent.parent / "tools" / "ace_generate.py"
     # Processus séparé : les ~14 Go de mémoire du modèle sont libérés juste après.
-    subprocess.run([sys.executable, str(script), ace_dir, str(spec_path), str(out_path)], check=True)
+    # ACE-Step peut avoir son propre environnement Python (ACESTEP_PYTHON) pour éviter les conflits de versions.
+    python = os.environ.get("ACESTEP_PYTHON") or ac.get("python") or sys.executable
+    subprocess.run([python, str(script), ace_dir, str(spec_path), str(out_path)], check=True)
     return out_path
 
 
